@@ -1,38 +1,70 @@
-name: CI - Verificar Build y Docker del Frontend
+name: CI/CD - Verificar y Desplegar Frontend
 
-# 1. CUÁNDO SE EJECUTA: Cada vez que subes cambios a la rama main
 on:
   push:
     branches: ["main"]
   pull_request:
     branches: ["main"]
 
-# 2. QUÉ TAREAS HACE:
 jobs:
+  # ==========================================
+  # ETAPA 1: INTEGRACIÓN CONTINUA (CI)
+  # ==========================================
   build-and-verify:
-    # GitHub te presta un servidor Ubuntu limpio en la nube
+    name: CI - Compilar y Probar Docker
     runs-on: ubuntu-latest
 
     steps:
-      # Paso A: Descargar tu código del repositorio
       - name: Descargar código fuente
         uses: actions/checkout@v4
 
-      # Paso B: Instalar Node.js 24 (la misma versión de tu PC)
       - name: Configurar Node.js 24
         uses: actions/setup-node@v4
         with:
           node-version: "24"
           cache: "npm"
 
-      # Paso C: Instalar librerías limpias desde package-lock.json
       - name: Instalar dependencias
         run: npm ci
 
-      # Paso D: Compilar React + Vite para verificar que no hay errores de código
       - name: Compilar proyecto con Vite
         run: npm run build
 
-      # Paso E: Verificar que el Dockerfile construye la imagen sin errores
       - name: Probar construcción de imagen Docker
         run: docker build -t hidrocaribe-frontend:test .
+
+  # ==========================================
+  # ETAPA 2: DESPLIEGUE CONTINUO (CD)
+  # ==========================================
+  deploy:
+    name: CD - Desplegar en Servidor VPS
+    needs: build-and-verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Verificar si el servidor VPS está configurado
+        id: check-vps
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          if [ -z "$VPS_HOST" ]; then
+            echo "configured=false" >> $GITHUB_OUTPUT
+            echo "VPS_HOST aún no está configurado en GitHub Secrets. Despliegue en espera."
+          else
+            echo "configured=true" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Conectar por SSH y actualizar Frontend en la VPS
+        if: steps.check-vps.outputs.configured == 'true'
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          script: |
+            cd ~/hidrocaribe-deploy/sistema-bombeo-front
+            git pull origin main
+            cd ~/hidrocaribe-deploy
+            docker compose up -d --build frontend
