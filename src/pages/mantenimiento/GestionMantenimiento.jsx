@@ -19,6 +19,7 @@ import {
   Chip,
   IconButton,
   Tooltip,
+  Alert,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
@@ -44,6 +45,8 @@ const ETIQUETAS_TIPO_EQUIPO = {
   VALVULA: "Válvula",
   CCM: "Tablero CCM",
 };
+
+const UMBRAL_HOROMETRO_DEFAULT = 250;
 
 export const GestionMantenimiento = () => {
   // 📊 ESTADOS DEL TABLERO KPI, SEMÁFORO E HISTORIAL CERRADO
@@ -80,9 +83,13 @@ export const GestionMantenimiento = () => {
   const [busquedaActiva, setBusquedaActiva] = useState(null);
   const [recargaKey, setRecargaKey] = useState(0);
   const [tabValue, setTabValue] = useState(0);
+  const [avisoHorometro, setAvisoHorometro] = useState(null);
   const [resumenHorometro, setResumenHorometro] = useState({
+    totalHoras: 0,
     ultimaLectura: null,
     totalLecturas: 0,
+    umbralPreventivo: UMBRAL_HOROMETRO_DEFAULT,
+    horasParaProximo: UMBRAL_HOROMETRO_DEFAULT,
   });
   const [resumenOrdenesActivo, setResumenOrdenesActivo] = useState({
     total: 0,
@@ -290,13 +297,19 @@ export const GestionMantenimiento = () => {
     };
   }, [estacionId, tipoEquipo]);
 
-  // EFECTO 3: Consultar última lectura de horómetro del activo cargado para la tarjeta resumen
+  // EFECTO 3: Consultar acumulado de horómetro del activo cargado para la tarjeta resumen
   useEffect(() => {
     let cancelado = false;
 
     const cargarResumenHorometroActivo = async () => {
       if (!busquedaActiva?.tipo || !busquedaActiva?.id) {
-        setResumenHorometro({ ultimaLectura: null, totalLecturas: 0 });
+        setResumenHorometro({
+          totalHoras: 0,
+          ultimaLectura: null,
+          totalLecturas: 0,
+          umbralPreventivo: UMBRAL_HOROMETRO_DEFAULT,
+          horasParaProximo: UMBRAL_HOROMETRO_DEFAULT,
+        });
         return;
       }
 
@@ -311,15 +324,40 @@ export const GestionMantenimiento = () => {
             ? res
             : [];
 
+        const totalCalculado = Number(
+          lista
+            .reduce((acc, item) => acc + Number(item.horas_trabajadas || 0), 0)
+            .toFixed(2),
+        );
+        const totalHoras = Number(
+          res?.resumen?.total_horas_acumuladas ?? totalCalculado,
+        );
+        const umbral = Number(
+          res?.resumen?.umbral_preventivo ?? UMBRAL_HOROMETRO_DEFAULT,
+        );
+        const faltan = Number(
+          res?.resumen?.horas_para_proximo ??
+            Number((umbral - (totalHoras % umbral)).toFixed(2)),
+        );
+
         if (!cancelado) {
           setResumenHorometro({
+            totalHoras,
             ultimaLectura: lista.length > 0 ? lista[0] : null,
             totalLecturas: lista.length,
+            umbralPreventivo: umbral,
+            horasParaProximo: faltan,
           });
         }
       } catch {
         if (!cancelado) {
-          setResumenHorometro({ ultimaLectura: null, totalLecturas: 0 });
+          setResumenHorometro({
+            totalHoras: 0,
+            ultimaLectura: null,
+            totalLecturas: 0,
+            umbralPreventivo: UMBRAL_HOROMETRO_DEFAULT,
+            horasParaProximo: UMBRAL_HOROMETRO_DEFAULT,
+          });
         }
       }
     };
@@ -368,6 +406,7 @@ export const GestionMantenimiento = () => {
         equipoPendienteRef.current = orden.equipo_id;
       }
     }
+    setAvisoHorometro(null);
     setBusquedaActiva({
       tipo: orden.tipo_equipo,
       id: orden.equipo_id,
@@ -385,6 +424,23 @@ export const GestionMantenimiento = () => {
   const recargarTodo = () => {
     setRecargaKey((prev) => prev + 1);
     cargarResumenOperativo();
+  };
+
+  const handleHorometroRegistrado = (res) => {
+    if (res?.orden_automatica_generada) {
+      setAvisoHorometro({
+        severity: "warning",
+        texto:
+          res.description ||
+          "Se alcanzó el umbral de horas y se generó una orden preventiva automática.",
+      });
+    } else if (res?.description) {
+      setAvisoHorometro({
+        severity: "success",
+        texto: res.description,
+      });
+    }
+    recargarTodo();
   };
 
   // Placeholder preparado para la futura generación de PDF de Hoja de Vida del equipo
@@ -1074,6 +1130,7 @@ export const GestionMantenimiento = () => {
               setTipoEquipo("");
               setEquipoId("");
               equipoPendienteRef.current = null;
+              setAvisoHorometro(null);
               setBusquedaActiva(null);
               setResumenOrdenesActivo({ total: 0, activas: 0, cerradas: 0 });
             }}
@@ -1097,6 +1154,7 @@ export const GestionMantenimiento = () => {
               setTipoEquipo(e.target.value);
               setEquipoId("");
               equipoPendienteRef.current = null;
+              setAvisoHorometro(null);
               setBusquedaActiva(null);
               setResumenOrdenesActivo({ total: 0, activas: 0, cerradas: 0 });
             }}
@@ -1120,6 +1178,7 @@ export const GestionMantenimiento = () => {
               const nuevoId = e.target.value;
               setEquipoId(nuevoId);
               equipoPendienteRef.current = null;
+              setAvisoHorometro(null);
               if (nuevoId !== "") {
                 setBusquedaActiva({ tipo: tipoEquipo, id: nuevoId });
                 setRecargaKey((prev) => prev + 1);
@@ -1227,14 +1286,20 @@ export const GestionMantenimiento = () => {
                   <Box sx={{ display: "flex", alignItems: "center", gap: 0.6 }}>
                     <AccessTimeIcon fontSize="small" color="primary" />
                     <span>
-                      <strong>Último Horómetro:</strong>{" "}
+                      <strong>Horómetro Acumulado:</strong>{" "}
+                      {resumenHorometro.totalHoras.toFixed(2)} h
                       {resumenHorometro.ultimaLectura
-                        ? `${resumenHorometro.ultimaLectura.horas_acumuladas} h (${new Date(
+                        ? ` (últ. ${new Date(
                             resumenHorometro.ultimaLectura.fecha_lectura,
                           ).toLocaleDateString("es-VE")})`
-                        : "Sin lecturas"}
+                        : ""}
                     </span>
                   </Box>
+
+                  <span>
+                    <strong>Próximo Preventivo:</strong> en{" "}
+                    {resumenHorometro.horasParaProximo.toFixed(2)} h
+                  </span>
 
                   <span>
                     <strong>Órdenes:</strong> {resumenOrdenesActivo.activas}{" "}
@@ -1288,6 +1353,16 @@ export const GestionMantenimiento = () => {
               </Box>
             </Box>
 
+            {avisoHorometro && (
+              <Alert
+                severity={avisoHorometro.severity}
+                onClose={() => setAvisoHorometro(null)}
+                sx={{ mb: 2 }}
+              >
+                {avisoHorometro.texto}
+              </Alert>
+            )}
+
             {/* PESTAÑAS DEL EXPEDIENTE */}
             <Box sx={{ borderBottom: 1, borderColor: "divider", mb: 2 }}>
               <Tabs
@@ -1331,11 +1406,15 @@ export const GestionMantenimiento = () => {
                 key={`horo-${busquedaActiva.tipo}-${busquedaActiva.id}-${recargaKey}`}
                 tipo_equipo={busquedaActiva.tipo}
                 equipo_id={busquedaActiva.id}
-                onActualizacion={recargarTodo}
-                onRegistrosCargados={(lista) => {
+                onRegistrosCargados={(lista, resumen) => {
                   setResumenHorometro({
+                    totalHoras: resumen?.total_horas_acumuladas ?? 0,
                     ultimaLectura: lista.length > 0 ? lista[0] : null,
                     totalLecturas: lista.length,
+                    umbralPreventivo:
+                      resumen?.umbral_preventivo ?? UMBRAL_HOROMETRO_DEFAULT,
+                    horasParaProximo:
+                      resumen?.horas_para_proximo ?? UMBRAL_HOROMETRO_DEFAULT,
                   });
                 }}
               />
@@ -1371,14 +1450,15 @@ export const GestionMantenimiento = () => {
         />
       )}
 
-      {/* Modal para registrar lectura rápida de horómetro desde la tarjeta resumen */}
+      {/* Modal para registrar jornada de horómetro desde la tarjeta resumen */}
       {busquedaActiva && (
         <ModalRegistrarHorometro
           open={modalHorometroOpen}
           handleClose={() => setModalHorometroOpen(false)}
           tipo_equipo={busquedaActiva.tipo}
           equipo_id={busquedaActiva.id}
-          onSuccess={recargarTodo}
+          totalHorasActuales={resumenHorometro.totalHoras}
+          onSuccess={handleHorometroRegistrado}
         />
       )}
 
