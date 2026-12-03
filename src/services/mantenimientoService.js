@@ -35,4 +35,10 @@ export const mantenimientoService = {
     const response = await API.post(`horometro/add`, data);
     return response.data;
   },
+
+  // 📊 Obtener KPIs globales y bandeja de semáforo preventivo
+  getResumenOperativo: async () => {
+    const response = await API.get(`mantenimiento/resumen-operativo`);
+    return response.data;
+  },
 };

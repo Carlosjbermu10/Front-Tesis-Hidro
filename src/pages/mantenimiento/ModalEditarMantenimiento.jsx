@@ -1,5 +1,4 @@
-// src/pages/ModalEditarMantenimiento.jsx
-import { useState } from "react"; // 💡 Ya no necesitamos useEffect
+import { useState } from "react";
 import {
   Dialog,
   DialogTitle,
@@ -19,7 +18,6 @@ export const ModalEditarMantenimiento = ({
   orden,
   onSuccess,
 }) => {
-  // 💡 1. Inicializamos el estado directamente leyendo la prop "orden"
   const [form, setForm] = useState({
     estado: orden?.estado || "EN_PROGRESO",
     fecha_ejecucion: orden?.fecha_ejecucion
@@ -29,8 +27,6 @@ export const ModalEditarMantenimiento = ({
   });
 
   const [errorMessage, setErrorMessage] = useState("");
-
-  // 💡 2. ¡ELIMINAMOS EL useEffect POR COMPLETO! Adiós al error del linter.
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -134,3 +130,5 @@ export const ModalEditarMantenimiento = ({
     </Dialog>
   );
 };
+
+export default ModalEditarMantenimiento;

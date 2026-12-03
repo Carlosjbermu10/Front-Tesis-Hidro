@@ -1,5 +1,4 @@
-// src/pages/HistorialMantenimiento.jsx
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
   Table,
   TableBody,
@@ -8,90 +7,175 @@ import {
   TableHead,
   TableRow,
   Paper,
-  Chip,
   Typography,
   Box,
   CircularProgress,
   Alert,
   IconButton,
+  Tooltip,
 } from "@mui/material";
 import EditIcon from "@mui/icons-material/Edit";
 import { mantenimientoService } from "../../services/mantenimientoService.js";
 import { ModalEditarMantenimiento } from "./ModalEditarMantenimiento.jsx";
 
-const getEstadoStyles = (estado) => {
-  switch (estado) {
-    case "COMPLETADO":
-      return { label: "Completado", color: "success" };
-    case "EN_PROGRESO":
-      return { label: "En Progreso", color: "warning" };
-    case "CANCELADO":
-      return { label: "Cancelado", color: "error" };
-    default:
-      return { label: "Programado", color: "info" };
-  }
+const renderChipEstadoOrden = (estado) => {
+  const estilos = {
+    PROGRAMADO: {
+      label: "Programado",
+      color: "#0277bd",
+      dot: "#0288d1",
+      bg: "rgba(2, 136, 209, 0.08)",
+      border: "rgba(2, 136, 209, 0.35)",
+    },
+    EN_PROGRESO: {
+      label: "En Progreso",
+      color: "#6a1b9a",
+      dot: "#8e24aa",
+      bg: "rgba(142, 36, 170, 0.08)",
+      border: "rgba(142, 36, 170, 0.35)",
+    },
+    COMPLETADO: {
+      label: "Completado",
+      color: "#2e7d32",
+      dot: "#2e7d32",
+      bg: "rgba(46, 125, 50, 0.08)",
+      border: "rgba(46, 125, 50, 0.35)",
+    },
+    CANCELADO: {
+      label: "Cancelado",
+      color: "#c62828",
+      dot: "#d32f2f",
+      bg: "rgba(211, 47, 47, 0.08)",
+      border: "rgba(211, 47, 47, 0.35)",
+    },
+  };
+
+  const actual = estilos[estado] || estilos.PROGRAMADO;
+
+  return (
+    <Box
+      component="span"
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 0.8,
+        px: 1.2,
+        py: 0.35,
+        borderRadius: "12px",
+        fontSize: "0.75rem",
+        fontWeight: 600,
+        color: actual.color,
+        backgroundColor: actual.bg,
+        border: `1px solid ${actual.border}`,
+        whiteSpace: "nowrap",
+      }}
+    >
+      <Box
+        component="span"
+        sx={{
+          width: 7,
+          height: 7,
+          borderRadius: "50%",
+          backgroundColor: actual.dot,
+        }}
+      />
+      {actual.label}
+    </Box>
+  );
 };
 
-const getCriticidadColor = (criticidad) => {
-  switch (criticidad) {
-    case "CRITICA":
-      return "error";
-    case "ALTA":
-      return "warning";
-    case "MEDIA":
-      return "primary";
-    default:
-      return "default";
-  }
+const renderCriticidadTexto = (criticidad) => {
+  const coloresTexto = {
+    CRITICA: "#c62828",
+    ALTA: "#ef6c00",
+    MEDIA: "#546e7a",
+    BAJA: "#78909c",
+  };
+  return (
+    <Typography
+      component="span"
+      variant="caption"
+      sx={{
+        fontWeight: 700,
+        color: coloresTexto[criticidad] || "text.secondary",
+        letterSpacing: "0.3px",
+      }}
+    >
+      • {criticidad}
+    </Typography>
+  );
 };
 
-export const HistorialMantenimiento = ({ tipo_equipo, equipo_id }) => {
+export const HistorialMantenimiento = ({
+  tipo_equipo,
+  equipo_id,
+  onActualizacion,
+  onOrdenesCargadas,
+}) => {
   const [ordenes, setOrdenes] = useState([]);
-  const [loading, setLoading] = useState(!!(tipo_equipo && equipo_id));
+  const [loading, setLoading] = useState(Boolean(tipo_equipo && equipo_id));
   const [error, setError] = useState(null);
 
-  // Estados para manejar el modal de edición
   const [modalEditOpen, setModalEditOpen] = useState(false);
   const [ordenSeleccionada, setOrdenSeleccionada] = useState(null);
-
-  // 💡 Estado "switch" para recargar la tabla sin romper dependencias
   const [recargar, setRecargar] = useState(false);
 
-  // 💡 El useEffect ahora envuelve la función cargarHistorial por completo
+  const onOrdenesCargadasRef = useRef(onOrdenesCargadas);
   useEffect(() => {
+    onOrdenesCargadasRef.current = onOrdenesCargadas;
+  }, [onOrdenesCargadas]);
+
+  useEffect(() => {
+    if (!tipo_equipo || !equipo_id) return;
+
+    let cancelado = false;
+
     const cargarHistorial = async () => {
       try {
-        setLoading(true);
-        setError(null);
-
         const res = await mantenimientoService.getHistorialMantenimiento(
           tipo_equipo,
           equipo_id,
         );
         const dataReal = res?.data ? res : res;
 
+        let lista = [];
         if (dataReal && (dataReal.status === "ok" || Array.isArray(dataReal))) {
-          setOrdenes(Array.isArray(dataReal) ? dataReal : dataReal.data);
-        } else {
-          setOrdenes([]);
+          lista = Array.isArray(dataReal) ? dataReal : dataReal.data || [];
+        }
+
+        if (!cancelado) {
+          setOrdenes(lista);
+          setError(null);
+          if (onOrdenesCargadasRef.current) {
+            onOrdenesCargadasRef.current(lista);
+          }
         }
       } catch (err) {
-        if (err.response?.status === 404) {
-          setOrdenes([]);
-        } else {
-          setError("No se pudo conectar con el servidor de mantenimiento.");
+        if (!cancelado) {
+          if (err.response?.status === 404) {
+            setOrdenes([]);
+            setError(null);
+            if (onOrdenesCargadasRef.current) {
+              onOrdenesCargadasRef.current([]);
+            }
+          } else {
+            setError("No se pudo conectar con el servidor de mantenimiento.");
+          }
         }
       } finally {
-        setLoading(false);
+        if (!cancelado) {
+          setLoading(false);
+        }
       }
     };
 
-    if (tipo_equipo && equipo_id) {
-      cargarHistorial();
-    }
-  }, [tipo_equipo, equipo_id, recargar]); // 💡 Añadimos "recargar" al arreglo de dependencias
+    cargarHistorial();
 
-  // Función que se dispara al presionar el lápiz
+    return () => {
+      cancelado = true;
+    };
+  }, [tipo_equipo, equipo_id, recargar]);
+
   const handleOpenEdit = (orden) => {
     setOrdenSeleccionada(orden);
     setModalEditOpen(true);
@@ -113,91 +197,120 @@ export const HistorialMantenimiento = ({ tipo_equipo, equipo_id }) => {
 
   return (
     <Box my={2}>
-      <Typography
-        variant="h6"
-        gutterBottom
-        component="div"
-        sx={{ fontWeight: "bold" }}
-      >
-        Historial de Órdenes de Trabajo y Mantenimiento
-      </Typography>
       <TableContainer component={Paper} variant="outlined">
-        <Table aria-label="tabla de mantenimiento">
+        <Table size="small" aria-label="tabla de mantenimiento">
           <TableHead sx={{ backgroundColor: "#f5f5f5" }}>
             <TableRow>
               <TableCell sx={{ fontWeight: "bold" }}>ID OT</TableCell>
-              <TableCell sx={{ fontWeight: "bold" }}>Tipo</TableCell>
-              <TableCell sx={{ fontWeight: "bold" }}>Criticidad</TableCell>
-              <TableCell sx={{ fontWeight: "bold" }}>Estado</TableCell>
               <TableCell sx={{ fontWeight: "bold" }}>
-                Fecha Programada
+                Tipo / Criticidad
               </TableCell>
+              <TableCell sx={{ fontWeight: "bold" }}>Estado</TableCell>
+              <TableCell sx={{ fontWeight: "bold" }}>Fechas</TableCell>
               <TableCell sx={{ fontWeight: "bold" }}>
-                Descripción / Diagnóstico
+                Diagnóstico y Resolución
               </TableCell>
               <TableCell sx={{ fontWeight: "bold", textAlign: "center" }}>
-                Acciones
+                Acción
               </TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
-            {ordenes.map((orden) => {
-              const estadoStyle = getEstadoStyles(orden.estado);
-              return (
-                <TableRow key={orden.id_orden} hover>
-                  <TableCell>#{orden.id_orden}</TableCell>
-                  <TableCell>{orden.tipo_mantenimiento}</TableCell>
-                  <TableCell>
-                    <Chip
-                      label={orden.criticidad}
-                      color={getCriticidadColor(orden.criticidad)}
-                      size="small"
-                      variant="outlined"
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <Chip
-                      label={estadoStyle.label}
-                      color={estadoStyle.color}
-                      size="small"
-                    />
-                  </TableCell>
-                  <TableCell>
-                    {new Date(orden.fecha_programada).toLocaleDateString()}
-                  </TableCell>
-                  <TableCell
-                    style={{
-                      maxWidth: 300,
-                      whiteSpace: "normal",
-                      wordBreak: "break-word",
-                    }}
-                  >
+            {ordenes.map((orden) => (
+              <TableRow key={orden.id_orden} hover>
+                <TableCell sx={{ fontWeight: 600 }}>
+                  #{orden.id_orden}
+                </TableCell>
+                <TableCell>
+                  <Box sx={{ display: "flex", gap: 0.8, alignItems: "center" }}>
+                    <Typography variant="caption" fontWeight="bold">
+                      {orden.tipo_mantenimiento}
+                    </Typography>
+                    {renderCriticidadTexto(orden.criticidad)}
+                  </Box>
+                </TableCell>
+                <TableCell>{renderChipEstadoOrden(orden.estado)}</TableCell>
+                <TableCell sx={{ whiteSpace: "nowrap" }}>
+                  <Typography variant="body2">
+                    Prog:{" "}
+                    {new Date(orden.fecha_programada).toLocaleDateString(
+                      "es-VE",
+                      { timeZone: "UTC" },
+                    )}
+                  </Typography>
+                  {orden.fecha_ejecucion && (
+                    <Typography
+                      variant="caption"
+                      display="block"
+                      sx={{ color: "#2e7d32", fontWeight: 600 }}
+                    >
+                      Ejec:{" "}
+                      {new Date(orden.fecha_ejecucion).toLocaleDateString(
+                        "es-VE",
+                        { timeZone: "UTC" },
+                      )}
+                    </Typography>
+                  )}
+                </TableCell>
+                <TableCell
+                  sx={{
+                    maxWidth: 360,
+                    whiteSpace: "normal",
+                    wordBreak: "break-word",
+                  }}
+                >
+                  <Typography variant="body2">
                     {orden.descripcion_falla || "Sin descripción registrada."}
-                  </TableCell>
+                  </Typography>
+                  {orden.trabajo_realizado && (
+                    <Typography
+                      variant="caption"
+                      display="block"
+                      sx={{
+                        mt: 0.5,
+                        pt: 0.5,
+                        borderTop: "1px dashed #e0e0e0",
+                        color: "text.secondary",
+                      }}
+                    >
+                      <strong>Resolución:</strong> {orden.trabajo_realizado}
+                    </Typography>
+                  )}
+                </TableCell>
 
-                  {/* Columna nueva de Acción */}
-                  <TableCell align="center">
+                <TableCell align="center">
+                  <Tooltip title="Actualizar estado / registrar cierre">
                     <IconButton
+                      size="small"
                       color="primary"
                       onClick={() => handleOpenEdit(orden)}
+                      sx={{
+                        border: "1px solid",
+                        borderColor: "primary.light",
+                        borderRadius: 1,
+                        p: "4px",
+                      }}
                     >
-                      <EditIcon />
+                      <EditIcon fontSize="small" />
                     </IconButton>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
+                  </Tooltip>
+                </TableCell>
+              </TableRow>
+            ))}
           </TableBody>
         </Table>
       </TableContainer>
 
-      {/* 💡 Renderizamos el modal de edición */}
       <ModalEditarMantenimiento
         key={ordenSeleccionada ? ordenSeleccionada.id_orden : "modal-vacio"}
         open={modalEditOpen}
         handleClose={() => setModalEditOpen(false)}
         orden={ordenSeleccionada}
-        onSuccess={() => setRecargar(!recargar)} // 💡 Al cambiar este estado, el useEffect de arriba se dispara y recarga la tabla
+        onSuccess={() => {
+          setLoading(true);
+          setRecargar((prev) => !prev);
+          if (onActualizacion) onActualizacion();
+        }}
       />
     </Box>
   );

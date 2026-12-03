@@ -1,5 +1,4 @@
-// src/pages/HistorialHorometro.jsx
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
   Table,
   TableBody,
@@ -12,55 +11,71 @@ import {
   Box,
   CircularProgress,
   Alert,
-  Button,
 } from "@mui/material";
-import AddIcon from "@mui/icons-material/Add";
 import { mantenimientoService } from "../../services/mantenimientoService.js";
-import { ModalRegistrarHorometro } from "./ModalRegistrarHorometro.jsx";
 
-export const HistorialHorometro = ({ tipo_equipo, equipo_id }) => {
+export const HistorialHorometro = ({
+  tipo_equipo,
+  equipo_id,
+  onRegistrosCargados,
+}) => {
   const [registros, setRegistros] = useState([]);
-  const [loading, setLoading] = useState(!!(tipo_equipo && equipo_id));
+  const [loading, setLoading] = useState(Boolean(tipo_equipo && equipo_id));
   const [error, setError] = useState(null);
 
-  // Estados para el modal
-  const [modalOpen, setModalOpen] = useState(false);
-  const [recargar, setRecargar] = useState(false);
+  const onRegistrosCargadosRef = useRef(onRegistrosCargados);
+  useEffect(() => {
+    onRegistrosCargadosRef.current = onRegistrosCargados;
+  }, [onRegistrosCargados]);
 
   useEffect(() => {
+    if (!tipo_equipo || !equipo_id) return;
+
+    let cancelado = false;
+
     const cargarHistorial = async () => {
       try {
-        setLoading(true);
-        setError(null);
-
         const res = await mantenimientoService.getHistorialHorometro(
           tipo_equipo,
           equipo_id,
         );
         const dataReal = res?.data ? res.data : res;
+        const lista = Array.isArray(dataReal) ? dataReal : [];
 
-        if (Array.isArray(dataReal)) {
-          setRegistros(dataReal);
-        } else {
-          setRegistros([]);
+        if (!cancelado) {
+          setRegistros(lista);
+          setError(null);
+          if (onRegistrosCargadosRef.current) {
+            onRegistrosCargadosRef.current(lista);
+          }
         }
       } catch (err) {
-        if (err.response?.status === 404) {
-          setRegistros([]);
-        } else {
-          setError(
-            "No se pudo conectar con el servidor para obtener los horómetros.",
-          );
+        if (!cancelado) {
+          if (err.response?.status === 404) {
+            setRegistros([]);
+            setError(null);
+            if (onRegistrosCargadosRef.current) {
+              onRegistrosCargadosRef.current([]);
+            }
+          } else {
+            setError(
+              "No se pudo conectar con el servidor para obtener los horómetros.",
+            );
+          }
         }
       } finally {
-        setLoading(false);
+        if (!cancelado) {
+          setLoading(false);
+        }
       }
     };
 
-    if (tipo_equipo && equipo_id) {
-      cargarHistorial();
-    }
-  }, [tipo_equipo, equipo_id, recargar]);
+    cargarHistorial();
+
+    return () => {
+      cancelado = true;
+    };
+  }, [tipo_equipo, equipo_id]);
 
   if (loading)
     return (
@@ -71,45 +86,19 @@ export const HistorialHorometro = ({ tipo_equipo, equipo_id }) => {
   if (error) return <Alert severity="error">{error}</Alert>;
 
   return (
-    <Box my={4}>
-      {" "}
-      {/* 💡 Aumentamos el margen superior/inferior general */}
-      {/* 💡 CAJA DEL ENCABEZADO FORZADA A LOS EXTREMOS */}
-      <Box
-        display="flex"
-        flexDirection="row" // 💡 Forzamos a que SIEMPRE sea una fila horizontal (nada de apilarse)
-        justifyContent="space-between" // 💡 Título a la extrema izquierda, botón a la extrema derecha
-        alignItems="center" // 💡 Los centra verticalmente para que queden alineados
-        width="100%" // 💡 Obliga al contenedor a estirarse hasta el borde derecho
-        mb={3}
-      >
-        <Typography variant="h6" sx={{ fontWeight: "bold", color: "#1976d2" }}>
-          Registro de Horas Operativas (Horómetro)
-        </Typography>
+    <Box my={2}>
+      <Typography variant="subtitle1" sx={{ fontWeight: "bold", mb: 2 }}>
+        Registro de Horas Operativas (Horómetro)
+      </Typography>
 
-        <Button
-          variant="contained"
-          color="primary"
-          size="large"
-          startIcon={<AddIcon />}
-          onClick={() => setModalOpen(true)}
-          sx={{ px: 3, py: 1, boxShadow: 3 }}
-        >
-          Añadir Lectura
-        </Button>
-      </Box>
       {registros.length === 0 ? (
-        <Alert severity="info" sx={{ mt: 2 }}>
+        <Alert severity="info">
           No hay lecturas de horómetro registradas para este equipo.
         </Alert>
       ) : (
-        <TableContainer
-          component={Paper}
-          variant="outlined"
-          sx={{ boxShadow: 1 }}
-        >
-          <Table aria-label="tabla de horometros">
-            <TableHead sx={{ backgroundColor: "#f9fafb" }}>
+        <TableContainer component={Paper} variant="outlined">
+          <Table size="small" aria-label="tabla de horometros">
+            <TableHead sx={{ backgroundColor: "#f5f5f5" }}>
               <TableRow>
                 <TableCell sx={{ fontWeight: "bold" }}>ID Registro</TableCell>
                 <TableCell sx={{ fontWeight: "bold" }}>
@@ -123,15 +112,17 @@ export const HistorialHorometro = ({ tipo_equipo, equipo_id }) => {
             <TableBody>
               {registros.map((row) => (
                 <TableRow key={row.id_registro} hover>
-                  <TableCell>#{row.id_registro}</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>
+                    #{row.id_registro}
+                  </TableCell>
                   <TableCell>
-                    {new Date(row.fecha_lectura).toLocaleString()}
+                    {new Date(row.fecha_lectura).toLocaleString("es-VE")}
                   </TableCell>
                   <TableCell
                     sx={{
                       fontWeight: "bold",
                       color: "#1976d2",
-                      fontSize: "1.05rem",
+                      fontSize: "0.95rem",
                     }}
                   >
                     {row.horas_acumuladas} h
@@ -142,14 +133,8 @@ export const HistorialHorometro = ({ tipo_equipo, equipo_id }) => {
           </Table>
         </TableContainer>
       )}
-      {/* Modal para registrar una nueva lectura */}
-      <ModalRegistrarHorometro
-        open={modalOpen}
-        handleClose={() => setModalOpen(false)}
-        tipo_equipo={tipo_equipo}
-        equipo_id={equipo_id}
-        onSuccess={() => setRecargar(!recargar)}
-      />
     </Box>
   );
 };
+
+export default HistorialHorometro;
